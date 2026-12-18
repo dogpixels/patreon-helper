@@ -6,7 +6,8 @@
 var streamUrls = [
     '*://*.patreon.com/api/stream*',
     '*://*.patreon.com/api/posts*',
-    '*://*.patreon.com/api/launcher/cards*' // home feed; posts/media live in `included`
+    '*://*.patreon.com/api/launcher/cards*', // home feed; posts/media live in `included`
+    '*://*.patreon.com/api/membership_feed/*' // membership feed (/feed/membership), e.g. v2/section_feed; same shape as launcher/cards
 ];
 var identifierRegex = /\/post\/\d*\/(\w*)\/|file\?(h\=\d*\&i\=\w*)/;
 var db;

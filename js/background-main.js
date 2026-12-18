@@ -183,5 +183,8 @@ browser.runtime.onMessage.addListener((request, sender) => {
 		// single post opened directly: content script (js/content/post.js) read the JSON:API
 		// envelope out of __NEXT_DATA__; run it through the same extraction as feed responses
 		case "processPostData": extractDownloadInfo(request.data); break;
+		// first page of the membership feed: embedded in the page (not fetched), so the content
+		// script reads the raw items out of it and we convert them to the usual envelope here
+		case "processFeedItems": extractDownloadInfo(feedItemsToEnvelope(request.data)); break;
 	}
 });

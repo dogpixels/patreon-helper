@@ -227,6 +227,67 @@ function processPost(data, response) {
     }
 }
 
+// converts camelCase keys (recursively) to the snake_case the JSON:API responses use
+function snakeKeys(o) {
+    if (Array.isArray(o)) return o.map(snakeKeys);
+    if (o && typeof o === 'object') {
+        let out = {};
+        Object.keys(o).forEach(k => out[k.replace(/[A-Z]/g, c => '_' + c.toLowerCase())] = snakeKeys(o[k]));
+        return out;
+    }
+    return o;
+}
+
+// the first page of the membership feed (/feed/membership) is not fetched but embedded in the
+// page as Next.js flight data, as nested camelCase items (items[].cardPost.post.images[] ...),
+// while further pages arrive from /api/membership_feed/ as JSON:API. this rebuilds a JSON:API-style
+// envelope ({data: posts, included: campaigns + media}) from the embedded items, so they run
+// through the very same extractDownloadInfo() as every intercepted response.
+function feedItemsToEnvelope(items) {
+    let data = [];
+    let included = [];
+    let seen = {};
+    let include = obj => {
+        let key = obj.type + ":" + obj.id;
+        if (!seen[key]) { seen[key] = true; included.push(obj); }
+    };
+
+    (items || []).forEach(item => {
+        let card = item && (item.cardPost || item.cardQuickPost);
+        let post = card && card.post;
+        if (!post || !post.id) return;
+
+        let relationships = {};
+
+        if (post.campaign && post.campaign.id) {
+            relationships.campaign = { data: { id: post.campaign.id, type: "campaign" } };
+            include({ type: "campaign", id: post.campaign.id, attributes: {
+                name: post.campaign.name, url: post.campaign.url, vanity: post.campaign.vanity } });
+        }
+
+        // media objects carry downloadUrl/fileName directly; 'images' is an array, 'audio' a single object
+        let toMedia = m => {
+            include({ type: "media", id: m.id, attributes: snakeKeys(
+                Object.fromEntries(Object.entries(m).filter(([k]) => k !== "id" && k !== "type"))) });
+            return { id: m.id, type: "media" };
+        };
+        if (Array.isArray(post.images))
+            relationships.images = { data: post.images.filter(m => m && m.id).map(toMedia) };
+        if (post.audio && post.audio.id)
+            relationships.audio = { data: toMedia(post.audio) };
+
+        // everything that is not a relationship/sideloaded object becomes a plain post attribute
+        let skip = ["campaign", "user", "images", "video", "audio", "audioPreview", "primaryImage",
+                    "accessRules", "authors", "quickPost", "poll", "drop"];
+        let attributes = snakeKeys(Object.fromEntries(
+            Object.entries(post).filter(([k]) => k !== "id" && k !== "type" && !skip.includes(k))));
+
+        data.push({ type: "post", id: post.id, attributes, relationships });
+    });
+
+    return { data, included };
+}
+
 function extractDownloadInfo(response) {
     console.info(`scanning response:`, response);
 

@@ -42,7 +42,49 @@ function detectAndSendPost() {
 	browser.runtime.sendMessage({ action: "processPostData", data: post });
 }
 
+// The first page of the membership feed (/feed/membership) is not fetched via XHR: Patreon embeds
+// it in the page as Next.js flight data, in inline <script>self.__next_f.push([1,"..."])</script>
+// tags, which the background webRequest interceptor never sees. We join those chunks, pick out the
+// 'launcher-feed-item' items and hand them to the background (see feedItemsToEnvelope). Parsing is
+// plain JSON.parse on the chunk arrays — no eval. Posts loaded by scrolling come through
+// /api/membership_feed/ and are handled by the interceptor. Runs once at load.
+function detectAndSendEmbeddedFeed() {
+	const marker = "launcher-feed-item";
+	let scripts = Array.from(document.scripts).filter(s => s.textContent && s.textContent.indexOf("__next_f.push") !== -1);
+	if (!scripts.some(s => s.textContent.indexOf(marker) !== -1)) return; // not a feed page — nothing to do
+
+	let payload = "";
+	scripts.forEach(s => {
+		let m = /^\s*self\.__next_f\.push\((\[[\s\S]*\])\)\s*;?\s*$/.exec(s.textContent);
+		if (!m) return;
+		try {
+			let chunk = JSON.parse(m[1]);
+			if (chunk[0] === 1 && typeof chunk[1] === "string") payload += chunk[1];
+		} catch (e) { /* not a data chunk */ }
+	});
+
+	let items = [];
+	let collect = (o, depth) => {
+		if (!o || typeof o !== "object" || depth > 12) return;
+		if (Array.isArray(o.items) && o.items.some(i => i && i.type === marker)) items.push(...o.items.filter(i => i && i.type === marker));
+		(Array.isArray(o) ? o : Object.values(o)).forEach(v => collect(v, depth + 1));
+	};
+
+	// flight data is line based: "<hex id>:<json>"
+	payload.split("\n").forEach(line => {
+		if (line.indexOf(marker) === -1) return;
+		try { collect(JSON.parse(line.slice(line.indexOf(":") + 1)), 0); } catch (e) { /* not plain json */ }
+	});
+
+	if (items.length === 0) {
+		console.warn("patreon-helper: feed marker found in page, but no feed items could be extracted");
+		return;
+	}
+	browser.runtime.sendMessage({ action: "processFeedItems", data: items });
+}
+
 detectAndSendCreator();
+detectAndSendEmbeddedFeed();
 
 // a creator/listing page (/c/ or /cw/) is never a single post, so skip parsing __NEXT_DATA__
 // there — that parse can be sizeable. anywhere else, feature-detect the embedded post. this

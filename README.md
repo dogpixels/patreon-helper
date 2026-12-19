@@ -11,7 +11,7 @@ Go to https://addons.mozilla.org/firefox/addon/patreon-helper/ and click "Add to
 
 ## Usage
 Simply browse Patreon as you usually would. Patreon Helper scans both individual
-creator pages and your home feed, so any media that loads while you browse gets
+creator pages, your home feed and your membership feed, so any media that loads while you browse gets
 picked up automatically — there's no need to click a file to open its full version.
 
 Downloads are stored in your Firefox download directory, inside a `patreon`
